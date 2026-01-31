@@ -1,0 +1,76 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ade-detection"
+version = "0.1.0"
+description = "ADE Detection: LLM Synthesis vs Logistic Regression Comparison"
+authors = [
+    {name = "Rahul", email = "rahul@example.com"}
+]
+readme = "docs/README.md"
+requires-python = ">=3.8"
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Healthcare Industry",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.8",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+]
+dependencies = [
+    # Database
+    "duckdb>=1.4.0",
+    "pandas>=1.5.0",
+    "numpy>=1.21.0",
+    
+    # LLM Pipeline
+    "langchain>=0.1.0",
+    "langchain-openai>=0.0.5",
+    "langgraph>=0.0.20",
+    "pydantic>=2.0.0",
+    "openai>=1.0.0",
+    "instructor>=1.0.0",
+    
+    # ML/Logistic Regression
+    "scikit-learn>=1.0.0",
+    
+    # Visualization
+    "matplotlib>=3.5.0",
+    "seaborn>=0.12.0",
+    
+    # Configuration
+    "python-dotenv>=1.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0.0",
+    "black>=22.0.0",
+    "flake8>=5.0.0",
+    "mypy>=1.0.0",
+    "jupyter>=1.0.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/example/ade-ingestion"
+Repository = "https://github.com/example/ade-ingestion"
+Issues = "https://github.com/example/ade-ingestion/issues"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["*"]
+
+[tool.black]
+line-length = 88
+target-version = ['py38']
+
+[tool.mypy]
+python_version = "3.8"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true

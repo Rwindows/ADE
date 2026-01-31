@@ -1,0 +1,6 @@
+pyproject.toml
+ade_ingestion.egg-info/PKG-INFO
+ade_ingestion.egg-info/SOURCES.txt
+ade_ingestion.egg-info/dependency_links.txt
+ade_ingestion.egg-info/requires.txt
+ade_ingestion.egg-info/top_level.txt
