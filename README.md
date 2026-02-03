@@ -1,10 +1,5 @@
-# AI-Driven ADE Detection: Logistic Regression vs LLM
 
-[![Python 3.8+](https://img.shields.io/badge/python-3.8+-blue.svg)](https://www.python.org/downloads/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Production Ready](https://img.shields.io/badge/status-production--ready-green.svg)](https://github.com/)
-
-> **Hybrid ML + LLM pipeline for Adverse Drug Event (ADE) detection at scale**
+ **Hybrid ML + LLM pipeline for Adverse Drug Event (ADE) detection at scale**
 
 This research project implements and evaluates a production-scale framework for detecting adverse drug events from clinical notes, combining classical machine learning with large language model reasoning.
 
