@@ -1,2 +1,6 @@
 .env
 Data/output
+*.db
+Data/ade_database.db
+docs/demo.db
+docs/multi_test.db
