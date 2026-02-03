@@ -8,6 +8,7 @@ import json
 import pickle
 from typing import List, Dict, Tuple, Optional
 from datetime import datetime
+from pathlib import Path
 
 import duckdb
 import pandas as pd
@@ -20,6 +21,8 @@ from sklearn.metrics import (
     accuracy_score, confusion_matrix, classification_report,
     roc_auc_score, precision_recall_curve, roc_curve
 )
+
+from shared.ade_labeling import create_ade_labels_fast
 
 
 class ADEFeatureEngineering:
@@ -74,7 +77,7 @@ class ADEFeatureEngineering:
         
         return encounters, medications, conditions
     
-    def create_feature_matrix(self, top_n_meds: int = 50, top_n_conds: int = 50) -> Tuple[pd.DataFrame, pd.Series]:
+    def create_feature_matrix(self, top_n_meds: int = 50, top_n_conds: int = 50, use_ground_truth: bool = True) -> Tuple[pd.DataFrame, pd.Series]:
         """Create feature matrix for logistic regression"""
         encounters, medications, conditions = self.load_and_prepare_data()
         
@@ -126,45 +129,48 @@ class ADEFeatureEngineering:
                 features[f'{col}_encoded'] = le.fit_transform(features[col].astype(str))
                 self.label_encoders[col] = le
         
-        # Create target variable (ADE indicator)
-        # More realistic ADE definition with probabilistic assignment
+        # Calculate medication and condition counts for reference
         features['medication_count'] = features[[c for c in features.columns if c.startswith('med_')]].sum(axis=1)
         features['condition_count'] = features[[c for c in features.columns if c.startswith('cond_')]].sum(axis=1)
         
-        # Risk factors for ADE (probabilistic, not deterministic)
-        import random
-        random.seed(42)
-        np.random.seed(42)
+        # Load ground truth labels from reference-based labeling
+        if use_ground_truth:
+            print("   Loading ground truth labels from reference database...")
+            
+            # Check if labels already exist in database
+            conn = duckdb.connect(self.db_path, read_only=True)
+            table_exists = conn.execute("""
+                SELECT COUNT(*) FROM information_schema.tables 
+                WHERE table_name = 'ade_ground_truth'
+            """).fetchone()[0]
+            conn.close()
+            
+            if table_exists:
+                # Load existing labels
+                conn = duckdb.connect(self.db_path, read_only=True)
+                labels_df = conn.execute("""
+                    SELECT encounter_id, has_ade 
+                    FROM ade_ground_truth
+                """).df()
+                conn.close()
+                print(f"   Loaded {len(labels_df)} existing labels from database")
+            else:
+                # Create new labels using reference-based labeling
+                print("   Creating new ground truth labels (fast SQL-based method)...")
+                labels_df = create_ade_labels_fast(db_path=self.db_path, save_to_db=True)
+                labels_df = labels_df[['encounter_id', 'has_ade']]
+            
+            # Merge labels with features
+            features = features.merge(labels_df, on='encounter_id', how='left')
+            
+            # Handle any encounters without labels (shouldn't happen, but just in case)
+            if features['has_ade'].isna().any():
+                print(f"   Warning: {features['has_ade'].isna().sum()} encounters without labels, setting to 0")
+                features['has_ade'] = features['has_ade'].fillna(0).astype(int)
         
-        # Base risk
-        features['ade_risk'] = 0.05  # 5% base risk
-        
-        # Increase risk with polypharmacy (3+ medications)
-        features.loc[features['medication_count'] >= 3, 'ade_risk'] += 0.15
-        
-        # Increase risk with allergies
-        features.loc[features['has_allergies'] == 1, 'ade_risk'] += 0.20
-        
-        # Increase risk with age > 65
-        features.loc[features['age'] > 65, 'ade_risk'] += 0.10
-        
-        # Increase risk with multiple conditions
-        features.loc[features['condition_count'] >= 3, 'ade_risk'] += 0.10
-        
-        # Probabilistic assignment based on risk
-        features['has_ade'] = (np.random.random(len(features)) < features['ade_risk']).astype(int)
-        
-        # Ensure we have some positive cases (at least 5%)
-        if features['has_ade'].sum() < len(features) * 0.05:
-            # Randomly assign some cases as ADE
-            n_needed = int(len(features) * 0.10) - features['has_ade'].sum()
-            zero_indices = features[features['has_ade'] == 0].index
-            flip_indices = np.random.choice(zero_indices, size=min(n_needed, len(zero_indices)), replace=False)
-            features.loc[flip_indices, 'has_ade'] = 1
-        
-        # Select feature columns
+        # Select feature columns (EXCLUDING any reference-based indicators to avoid leakage)
         feature_cols = (
-            ['age', 'has_allergies', 'GENDER_encoded', 'RACE_encoded'] +
+            ['age', 'has_allergies', 'GENDER_encoded', 'RACE_encoded', 'medication_count', 'condition_count'] +
             [c for c in features.columns if c.startswith('med_')] +
             [c for c in features.columns if c.startswith('cond_')]
         )

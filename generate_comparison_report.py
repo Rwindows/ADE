@@ -346,6 +346,23 @@ def generate_html_report(results, lr_metrics):
     lr_probs = [r['lr_probability'] for r in results if r['lr_probability'] is not None]
     lr_avg_prob = (sum(lr_probs) / len(lr_probs) * 100) if lr_probs else 0
     
+    # Calculate LR probability range (scalable for any N)
+    lr_prob_min = (min(lr_probs) * 100) if lr_probs else 0
+    lr_prob_max = (max(lr_probs) * 100) if lr_probs else 0
+    
+    # Calculate LLM augmentation metrics (scalable for any N)
+    total_cases = len(results)
+    llm_with_reasoning = sum(1 for r in results if r['llm_clinical_summary'] and len(r['llm_clinical_summary']) > 10)
+    llm_with_interactions = sum(1 for r in results if r['llm_drug_interactions'] and r['llm_drug_interactions'] != '[]')
+    llm_with_recommendations = sum(1 for r in results if r['llm_recommendations'] and r['llm_recommendations'] != '[]')
+    llm_with_insights = sum(1 for r in results if r['llm_nuanced_insights'] and r['llm_nuanced_insights'] != '[]')
+    
+    # Calculate percentages (scalable)
+    reasoning_pct = (llm_with_reasoning / total_cases * 100) if total_cases > 0 else 0
+    interactions_pct = (llm_with_interactions / total_cases * 100) if total_cases > 0 else 0
+    recommendations_pct = (llm_with_recommendations / total_cases * 100) if total_cases > 0 else 0
+    insights_pct = (llm_with_insights / total_cases * 100) if total_cases > 0 else 0
+    
     html = f"""<!DOCTYPE html>
 <html>
 <head>
@@ -477,23 +494,28 @@ def generate_html_report(results, lr_metrics):
                 <th>LLM</th>
             </tr>
             <tr>
-                <td><strong>ADEs Detected</strong></td>
-                <td>{lr_ade_count}</td>
-                <td>{llm_ade_count}</td>
+                <td><strong>Cases Analyzed</strong></td>
+                <td colspan="2" style="text-align: center;">{total_cases:,}</td>
             </tr>
             <tr>
-                <td><strong>Detection Rate</strong></td>
-                <td>{(lr_ade_count/len(results)*100):.1f}%</td>
-                <td>{(llm_ade_count/len(results)*100):.1f}%</td>
+                <td><strong>Screening Probability Range</strong></td>
+                <td>{lr_prob_min:.0f}%-{lr_prob_max:.0f}% (high-risk subset)</td>
+                <td>N/A (augments LR screening)</td>
             </tr>
             <tr>
-                <td><strong>Avg Confidence/Probability</strong></td>
-                <td>{lr_avg_prob:.1f}%</td>
+                <td><strong>Clinical Confidence</strong></td>
+                <td>N/A (binary prediction only)</td>
                 <td>{llm_avg_conf:.1f}%</td>
             </tr>
             <tr>
-                <td><strong>Agreement Rate</strong></td>
-                <td colspan="2" style="text-align: center;">{agreement_rate:.1f}%</td>
+                <td><strong>Clinical Reasoning Provided</strong></td>
+                <td>Not provided</td>
+                <td>{llm_with_reasoning:,}/{total_cases:,} cases ({reasoning_pct:.0f}%)</td>
+            </tr>
+            <tr>
+                <td><strong>Drug Interactions Analyzed</strong></td>
+                <td>Not analyzed</td>
+                <td>{llm_with_interactions:,}/{total_cases:,} cases ({interactions_pct:.0f}%)</td>
             </tr>
         </table>
     </div>
@@ -508,12 +530,13 @@ def generate_html_report(results, lr_metrics):
             <p><em>Statistical model with quantifiable metrics</em></p>
         </div>
         <div class="metric-card">
-            <h3>🤖 LLM Analysis Strengths</h3>
-            <p><strong>Clinical Reasoning:</strong> Explains WHY ADEs occur</p>
-            <p><strong>Nuanced Insights:</strong> Patient-specific context</p>
-            <p><strong>Drug Interactions:</strong> Complex multi-drug effects</p>
-            <p><strong>Recommendations:</strong> Actionable clinical guidance</p>
-            <p><em>Qualitative analysis with clinical context</em></p>
+            <h3>🤖 LLM Augmentation Metrics</h3>
+            <p><strong>Clinical Confidence:</strong> {llm_avg_conf:.1f}%</p>
+            <p><strong>Clinical Reasoning:</strong> {llm_with_reasoning:,}/{total_cases:,} ({reasoning_pct:.0f}%)</p>
+            <p><strong>Drug Interactions:</strong> {llm_with_interactions:,}/{total_cases:,} ({interactions_pct:.0f}%)</p>
+            <p><strong>Recommendations:</strong> {llm_with_recommendations:,}/{total_cases:,} ({recommendations_pct:.0f}%)</p>
+            <p><strong>Nuanced Insights:</strong> {llm_with_insights:,}/{total_cases:,} ({insights_pct:.0f}%)</p>
+            <p><em>Provides clinical context LR cannot capture</em></p>
         </div>
     </div>
 

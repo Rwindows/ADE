@@ -18,6 +18,8 @@ load_dotenv()
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from shared.config import get_db_path, ensure_directories
+import duckdb
+import pandas as pd
 
 
 def run_lr_only():
@@ -34,7 +36,126 @@ def run_lr_only():
     return metrics
 
 
-def run_llm_only(limit: Optional[int] = None, test_encounter_ids: Optional[list] = None):
+def get_lr_positive_encounter_ids(db_path: str, limit: Optional[int] = None) -> list:
+    """Get encounter IDs where LR predicted ADE=1 from test set with sufficient clinical data"""
+    conn = duckdb.connect(db_path, read_only=True)
+    
+    try:
+        # Get latest LR predictions
+        query = """
+            SELECT predictions
+            FROM lr_analysis_results
+            ORDER BY run_timestamp DESC
+            LIMIT 1
+        """
+        result = conn.execute(query).fetchone()
+        
+        if not result or not result[0]:
+            print("ERROR: No LR predictions found. Run LR model first with: --mode lr")
+            conn.close()
+            return []
+        
+        import json
+        predictions = json.loads(result[0])
+        
+        # Extract encounter IDs where LR predicted positive, ranked by LR probability
+        lr_preds = predictions.get('lr_prediction', {})
+        enc_ids = predictions.get('encounter_id', {})
+        lr_probs = (
+            predictions.get('lr_probability')
+            or predictions.get('lr_prob')
+            or predictions.get('probability')
+            or {}
+        )
+        
+        lr_positive_ranked: list[tuple[str, float]] = []
+        for idx, pred in lr_preds.items():
+            if pred != 1:
+                continue
+            encounter_id = enc_ids.get(idx)
+            if not encounter_id:
+                continue
+            try:
+                prob = float(lr_probs.get(idx, 0.0))
+            except Exception:
+                prob = 0.0
+            lr_positive_ranked.append((encounter_id, prob))
+        
+        lr_positive_ranked.sort(key=lambda x: x[1], reverse=True)
+        lr_positive_ids = [enc_id for enc_id, _ in lr_positive_ranked]
+        
+        # Filter for encounters with sufficient clinical data for LLM analysis
+        # This ensures fair comparison - LLM needs clinical text to reason
+        placeholders = ','.join(['?' for _ in lr_positive_ids])
+        quality_query = f"""
+            SELECT encounter_id
+            FROM ade_analysis
+            WHERE encounter_id IN ({placeholders})
+              AND clinical_note IS NOT NULL
+              AND LENGTH(clinical_note) >= 50
+              AND medications IS NOT NULL
+        """
+        
+        filtered_df = conn.execute(quality_query, lr_positive_ids).df()
+        allowed = set(filtered_df['encounter_id'].tolist())
+        encounter_ids = [enc_id for enc_id in lr_positive_ids if enc_id in allowed]
+        
+        if limit:
+            encounter_ids = encounter_ids[:limit]
+        
+        conn.close()
+        
+        print(f"Found {len(lr_positive_ids)} LR-positive encounters")
+        print(f"Filtered to {len(encounter_ids)} with sufficient clinical data (notes ≥50 chars)")
+        if len(lr_positive_ranked) > 0 and len(encounter_ids) > 0:
+            top_prob = lr_positive_ranked[0][1]
+            bottom_prob = next((p for (e, p) in reversed(lr_positive_ranked) if e in allowed), lr_positive_ranked[-1][1])
+            print(f"Selected top {len(encounter_ids)} by LR probability (range: {bottom_prob:.3f}–{top_prob:.3f})")
+        return encounter_ids
+        
+    except Exception as e:
+        print(f"Error loading LR predictions: {e}")
+        conn.close()
+        return []
+
+
+def get_ade_positive_encounter_ids(db_path: str, limit: Optional[int] = None) -> list:
+    """Get encounter IDs where ground truth has_ade=1 with explicit clinical evidence"""
+    conn = duckdb.connect(db_path, read_only=True)
+    
+    try:
+        # Filter for high-quality ADEs with explicit clinical evidence
+        # (SNOMED codes, text keywords, or known drug pairs)
+        # This ensures LLM has actual data to analyze
+        query = """
+            SELECT gt.encounter_id
+            FROM ade_ground_truth gt
+            INNER JOIN ade_analysis aa ON gt.encounter_id = aa.encounter_id
+            WHERE gt.has_ade = 1
+              AND (gt.has_ade_snomed = 1 OR gt.has_ade_text = 1 OR gt.has_known_pair = 1)
+              AND aa.medications IS NOT NULL
+            ORDER BY RANDOM()
+        """
+        
+        if limit:
+            query += f" LIMIT {limit}"
+        
+        df = conn.execute(query).df()
+        conn.close()
+        
+        encounter_ids = df['encounter_id'].tolist()
+        print(f"Selected {len(encounter_ids)} high-quality ADE-positive encounters")
+        print(f"  (filtered for SNOMED/text/known-pair evidence + medication data)")
+        return encounter_ids
+        
+    except Exception as e:
+        print(f"Error loading ADE-positive encounters: {e}")
+        conn.close()
+        return []
+
+
+def run_llm_only(limit: Optional[int] = None, test_encounter_ids: Optional[list] = None,
+                 lr_positive_only: bool = False, ade_positive_only: bool = False):
     """Run only LLM synthesis analysis"""
     print("=== Running LLM Synthesis Analysis ===\n")
     
@@ -43,11 +164,25 @@ def run_llm_only(limit: Optional[int] = None, test_encounter_ids: Optional[list]
         print("Set it with: export OPENAI_API_KEY='your-key'")
         return None
     
+    # Determine which encounters to analyze
+    if lr_positive_only:
+        print("Mode: LR-Positive Augmentation")
+        print("Analyzing encounters where LR predicted ADE=1\n")
+        test_encounter_ids = get_lr_positive_encounter_ids(get_db_path(), limit)
+        if not test_encounter_ids:
+            return None
+    elif ade_positive_only:
+        print("Mode: Ground Truth ADE-Positive")
+        print("Analyzing encounters where ground truth has_ade=1\n")
+        test_encounter_ids = get_ade_positive_encounter_ids(get_db_path(), limit)
+        if not test_encounter_ids:
+            return None
+    
     from systems.llm_synthesis.llm_pipeline import run_analysis
     
     results = run_analysis(
         db_path=get_db_path(),
-        limit=limit,
+        limit=limit if not (lr_positive_only or ade_positive_only) else None,
         store_results=True,
         test_encounter_ids=test_encounter_ids
     )
@@ -188,6 +323,18 @@ def main():
         help='Skip LLM analysis (useful if no API key)'
     )
     
+    parser.add_argument(
+        '--lr-positive-only',
+        action='store_true',
+        help='Analyze only encounters where LR predicted ADE=1 (augmentation mode)'
+    )
+    
+    parser.add_argument(
+        '--ade-positive-only',
+        action='store_true',
+        help='Analyze only ground-truth ADE-positive encounters (testing mode)'
+    )
+    
     args = parser.parse_args()
     
     if args.mode == 'full':
@@ -195,7 +342,11 @@ def main():
     elif args.mode == 'lr':
         run_lr_only()
     elif args.mode == 'llm':
-        run_llm_only(limit=args.llm_limit)
+        run_llm_only(
+            limit=args.llm_limit,
+            lr_positive_only=args.lr_positive_only,
+            ade_positive_only=args.ade_positive_only
+        )
     elif args.mode == 'compare':
         run_comparison()
     elif args.mode == 'metrics':

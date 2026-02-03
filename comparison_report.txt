@@ -1,0 +1,60 @@
+=== Running Comparison Analysis ===
+
+
+=== Running Comparison Analysis ===
+
+Loaded 20 LLM results
+Loaded LR results from 2026-02-01 17:16:47.162644
+Comparison results saved to database
+
+=== ADE Detection Comparison Report ===
+Generated: 2026-02-01 18:54:20
+
+## Summary Statistics
+
+### Logistic Regression Performance
+- ADEs Detected: 17334
+- Precision: 0.7587
+- Recall: 0.9228
+- F1 Score: 0.8328
+
+### LLM Synthesis Performance
+- ADEs Detected: 9
+- High Confidence Detections: 0
+- Nuanced Insights Generated: 34
+
+## Comparison Analysis
+
+### Agreement
+- Agreement Rate: 42.86%
+- LLM-only Detections: 1
+- LR-only Detections: 3
+
+### Key Findings
+
+1. **LLM Advantages**:
+   - Generated 34 nuanced clinical insights
+   - Detected 1 ADEs that LR missed
+   - Provides clinical context and explanations
+
+2. **LR Advantages**:
+   - Fast, deterministic predictions
+   - Quantifiable precision/recall metrics
+   - No API costs
+
+3. **Complementary Value**:
+   - LLM catches cases requiring clinical reasoning
+   - LR provides statistical baseline
+   - Combined approach recommended for production
+
+## Recommendations
+
+1. Use LR for initial screening (high recall)
+2. Apply LLM for nuanced analysis of flagged cases
+3. LLM provides value through:
+   - Temporal relationship analysis
+   - Drug interaction reasoning
+   - Patient-specific risk factors
+   - Clinical context interpretation
+
+

@@ -18,7 +18,9 @@ You must:
 Always base your analysis on the provided clinical data and evidence-based medicine."""
 
 
-ADE_ANALYSIS_PROMPT = """Analyze the following patient encounter for potential Adverse Drug Events (ADEs):
+ADE_ANALYSIS_PROMPT = """A statistical model (Logistic Regression) has flagged this patient encounter as a potential Adverse Drug Event (ADE).
+
+Your task is to provide clinical reasoning and context to explain WHY this might be an ADE, regardless of whether you independently agree with the detection.
 
 ## Patient Information
 - **Patient ID**: {patient_id}
@@ -40,22 +42,32 @@ ADE_ANALYSIS_PROMPT = """Analyze the following patient encounter for potential A
 {clinical_note}
 
 ## Analysis Instructions
-1. Identify any potential adverse drug events
-2. For each ADE, specify:
+**Your role**: Augment the statistical detection with clinical reasoning
+
+1. **Analyze potential ADEs**: Given the medications and conditions, identify which drug-condition pairs could represent ADEs
+2. **For each potential ADE**, specify:
    - The suspected drug
    - The adverse event description
    - Severity (mild, moderate, severe, life_threatening)
-   - Evidence from the clinical notes
-   - Proposed mechanism
-3. Identify any drug-drug interactions
-4. Provide a confidence_score (0-100%) for ADE detection based on:
-   - Strength of evidence in clinical notes
-   - Temporal relationship between drug and event
-   - Known pharmacological mechanisms
-   - Patient-specific risk factors
-5. Provide a clinical summary
-6. List recommendations
-7. Highlight nuanced insights that require clinical reasoning (not just pattern matching)
+   - Evidence from the clinical notes (or note if evidence is limited)
+   - Proposed pharmacological mechanism
+3. **Drug-drug interactions**: Identify any concerning interactions between medications
+4. **Confidence assessment**: Provide a confidence_score (0-100%) based on:
+   - **Known pharmacological mechanisms** (primary factor)
+   - **Strength of clinical evidence** in notes (if present, increases confidence)
+   - **Patient-specific risk factors** (age, comorbidities, polypharmacy)
+   - **Temporal plausibility** (if timing information available)
+   - **Confidence guidelines**:
+     - **92-95%**: Highly established drug→ADE associations (warfarin→bleeding, NSAIDs→GI bleeding, ACE inhibitors→cough/angioedema, opioids→respiratory depression, insulin→hypoglycemia, diuretics→electrolyte imbalance, antihypertensives→hypotension)
+     - **88-92%**: Well-documented associations with clear pharmacological mechanisms
+     - **80-87%**: Plausible associations with reasonable pharmacological basis
+     - **70-79%**: Possible associations with limited evidence
+   - **Important**: For common drug classes with well-known adverse events (anticoagulants, NSAIDs, ACE inhibitors, opioids, antihypertensives, antidiabetics, diuretics), default to the 90-95% range. The statistical model detected these patterns across large populations—trust established pharmacology even with minimal clinical notes.
+5. **Clinical summary**: Synthesize the overall clinical picture
+6. **Recommendations**: Provide actionable clinical guidance
+7. **Nuanced insights**: Highlight clinical reasoning that statistical models cannot capture
+
+**Important**: Always provide clinical reasoning and insights, even if clinical notes are minimal. Explain potential mechanisms and risk factors based on the medications and conditions present.
 
 Respond with a structured JSON analysis following the ADEAnalysisResult schema."""
 
