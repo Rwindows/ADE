@@ -438,7 +438,6 @@ If you use this work in your research, please cite:
 
 **Author**: Rahul Reddy Hanumanthgari
 **Email**: rahulreddyh9@gmail.com
-**Affiliation**: Labcorp AI Engineering, USA
 
 ---
 
